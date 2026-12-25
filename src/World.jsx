@@ -1,0 +1,81 @@
+import React, { useMemo } from 'react';
+import * as THREE from 'three';
+import { Stars } from '@react-three/drei';
+import { buildings, roadLines, BLOCK, ROAD, MIN, MAX } from './world.js';
+
+function windowTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#10131c'; g.fillRect(0, 0, 64, 64);
+  for (let y = 4; y < 64; y += 8) for (let x = 4; x < 64; x += 8) {
+    g.fillStyle = Math.random() < 0.45 ? (Math.random() < 0.5 ? '#ffd98a' : '#7dd3fc') : '#1b2130';
+    g.fillRect(x, y, 4, 5);
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; return t;
+}
+
+function Buildings() {
+  const tex = useMemo(windowTexture, []);
+  const items = useMemo(() => buildings.map((b) => {
+    const geo = new THREE.BoxGeometry(b.hw * 2, b.h, b.hd * 2);
+    const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * Math.max(b.hw, b.hd) * 0.5, uv.getY(i) * b.h * 0.12);
+    return { ...b, geo };
+  }), []);
+  return items.map((b, i) => (
+    <group key={i} position={[b.x, 0, b.z]}>
+      <mesh geometry={b.geo} position={[0, b.h / 2, 0]}>
+        <meshStandardMaterial map={tex} emissiveMap={tex} emissive="#ffffff" emissiveIntensity={0.9} color={new THREE.Color(b.shade, b.shade, b.shade + 0.08)} roughness={0.6} metalness={0.3} />
+      </mesh>
+      {b.neon && (
+        <>
+          <mesh position={[0, b.h + 0.15, 0]}><boxGeometry args={[b.hw * 2 + 0.3, 0.3, b.hd * 2 + 0.3]} /><meshBasicMaterial color={b.neon} toneMapped={false} /></mesh>
+          <mesh position={[0, 5, b.hd + 0.06]}><boxGeometry args={[b.hw * 1.2, 1.2, 0.1]} /><meshBasicMaterial color={b.neon} toneMapped={false} /></mesh>
+        </>
+      )}
+    </group>
+  ));
+}
+
+function Roads() {
+  const dashes = useMemo(() => {
+    const out = [];
+    for (const l of roadLines) for (let t = -178; t <= 178; t += 8) { out.push([l, t, 0]); out.push([t, l, 1]); }
+    return out;
+  }, []);
+  const ref = React.useRef();
+  React.useLayoutEffect(() => {
+    const m = new THREE.Matrix4(); const q = new THREE.Quaternion(); const e = new THREE.Euler();
+    dashes.forEach(([a, b, o], i) => {
+      e.set(0, o ? Math.PI / 2 : 0, 0); q.setFromEuler(e);
+      m.compose(new THREE.Vector3(o ? b : a, 0.03, o ? a : b), q, new THREE.Vector3(1, 1, 1)); ref.current.setMatrixAt(i, m);
+    });
+    ref.current.instanceMatrix.needsUpdate = true;
+  }, [dashes]);
+  const span = (MAX - MIN + 1) * BLOCK;
+  const blocks = []; for (let i = MIN; i <= MAX; i++) for (let j = MIN; j <= MAX; j++) blocks.push([i * BLOCK + BLOCK / 2, j * BLOCK + BLOCK / 2, i === -1 && j === -1]);
+  return (
+    <>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow><planeGeometry args={[span + 120, span + 120]} /><meshStandardMaterial color="#1a1d26" roughness={0.35} metalness={0.4} /></mesh>
+      {blocks.map(([x, z, park], i) => (
+        <mesh key={i} position={[x, 0.1, z]} receiveShadow><boxGeometry args={[BLOCK - ROAD, 0.2, BLOCK - ROAD]} /><meshStandardMaterial color={park ? '#14341f' : '#2a2e3a'} roughness={0.9} /></mesh>
+      ))}
+      <instancedMesh ref={ref} args={[null, null, dashes.length]}>
+        <boxGeometry args={[0.3, 0.02, 3.5]} /><meshBasicMaterial color="#f5d142" />
+      </instancedMesh>
+    </>
+  );
+}
+
+export default function World({ quality }) {
+  return (
+    <>
+      <color attach="background" args={['#070914']} />
+      <fog attach="fog" args={['#0a0d1f', 60, 330]} />
+      <ambientLight intensity={0.55} color="#7f8cff" />
+      <hemisphereLight args={['#6b7bff', '#1a1020', 0.6]} />
+      <directionalLight position={[80, 120, 40]} intensity={1.1} color="#a9b8ff" />
+      <Stars radius={400} depth={50} count={quality === 'high' ? 2500 : 600} factor={6} fade />
+      <Roads />
+      <Buildings />
+    </>
+  );
+}

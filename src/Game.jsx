@@ -1,0 +1,150 @@
+import React, { useEffect, useRef } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import World from './World.jsx';
+import CarModel from './CarModel.jsx';
+import { CARS, EVENTS } from './data.js';
+import { useStore, live } from './store.js';
+import { buildings, LIM } from './world.js';
+
+export const keys = new Set();
+const SPAWN = [0, 20, 0];
+
+function startEvent(id) {
+  const e = EVENTS[id]; live.event = e;
+  live.race = { status: 'countdown', eventId: id, count: 3, time: 0, cp: 0, total: e.cps.length, result: null, t0: 0 };
+  live.cp = e.cps[0];
+}
+export function stopEvent() { live.event = null; live.cp = null; live.race = { status: 'idle', eventId: null, count: 3, time: 0, cp: 0, total: 0, result: null }; }
+export function launchEvent(id) { live.resetTo = EVENTS[id].start; startEvent(id); }
+
+function PlayerCar() {
+  const group = useRef(); const wheels = useRef(null);
+  const s = useRef({ x: SPAWN[0], z: SPAWN[1], h: SPAWN[2], vx: 0, vz: 0, nitro: 100, yaw: 0, steer: 0, rot: 0 });
+  const { selected, paints } = useStore();
+  const p = paints[selected]; const spec = CARS[selected];
+
+  useEffect(() => {
+    const dn = (e) => { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); keys.add(e.code);
+      if (e.code === 'KeyC') live.cam = (live.cam + 1) % 3; if (e.code === 'KeyR') live.resetTo = live.event ? live.event.start : [SPAWN[0], SPAWN[1], 0]; };
+    const up = (e) => keys.delete(e.code);
+    const mm = (e) => { if (e.buttons & 1) s.current.yaw = Math.max(-2, Math.min(2, s.current.yaw - e.movementX * 0.01)); };
+    window.addEventListener('keydown', dn); window.addEventListener('keyup', up); window.addEventListener('pointermove', mm);
+    const pe = useStore.getState().pendingEvent; if (pe) { launchEvent(pe); useStore.setState({ pendingEvent: null }); }
+    return () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); window.removeEventListener('pointermove', mm); keys.clear(); };
+  }, []);
+
+  useFrame((state, rawDt) => {
+    const dt = Math.min(rawDt, 0.05); const S = s.current; const g = group.current; if (!g) return;
+    if (live.resetTo) { const [x, z, h] = live.resetTo; Object.assign(S, { x, z, h: h || 0, vx: 0, vz: 0 }); live.resetTo = null; }
+    const R = live.race; const frozen = R.status === 'countdown' || R.status === 'finished';
+    const K = (c) => keys.has(c); const up = (K('KeyW') || K('ArrowUp')) && !frozen, dn = (K('KeyS') || K('ArrowDown')) && !frozen;
+    const steerIn = (K('KeyA') || K('ArrowLeft') ? 1 : 0) - (K('KeyD') || K('ArrowRight') ? 1 : 0);
+    const hb = K('Space'); const nit = (K('ShiftLeft') || K('ShiftRight')) && S.nitro > 0 && up;
+    const fx = Math.sin(S.h), fz = Math.cos(S.h), rx = -Math.cos(S.h), rz = Math.sin(S.h);
+    let vf = S.vx * fx + S.vz * fz, vl = S.vx * rx + S.vz * rz;
+    const top = spec.top * (nit ? 1.3 : 1);
+    if (up) vf += spec.accel * (nit ? 1.8 : 1) * Math.max(0.08, 1 - Math.max(vf, 0) / top) * dt;
+    else if (dn) vf += (vf > 1 ? -45 : -spec.accel * 0.5 * Math.max(0, 1 + vf / (spec.top * 0.3))) * dt;
+    else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (3 + Math.abs(vf) * 0.04) * dt);
+    if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 6 * dt);
+    vf -= vf * Math.abs(vf) * 0.0009 * dt * 10;
+    vl *= Math.exp(-(hb ? 1.4 : spec.grip) * dt);
+    if (nit) S.nitro = Math.max(0, S.nitro - 25 * dt); else S.nitro = Math.min(100, S.nitro + 6 * dt);
+    S.steer += (steerIn - S.steer) * Math.min(1, 8 * dt);
+    const lim = 0.9 / (1 + Math.abs(vf) / 22);
+    const rate = S.steer * lim * Math.min(1, Math.abs(vf) / 4) * Math.sign(vf || 1) * (hb ? 1.7 : 1.4);
+    S.h += rate * dt;
+    const nfx = Math.sin(S.h), nfz = Math.cos(S.h), nrx = -Math.cos(S.h), nrz = Math.sin(S.h);
+    S.vx = nfx * vf + nrx * vl; S.vz = nfz * vf + nrz * vl;
+    S.x += S.vx * dt; S.z += S.vz * dt;
+    // collisions (circle vs building boxes, world bounds)
+    for (const b of buildings) {
+      const cx = Math.max(b.x - b.hw, Math.min(S.x, b.x + b.hw)), cz = Math.max(b.z - b.hd, Math.min(S.z, b.z + b.hd));
+      const dx = S.x - cx, dz = S.z - cz, d2 = dx * dx + dz * dz;
+      if (d2 < 2.4 * 2.4 && (Math.abs(S.x - b.x) < b.hw + 3 && Math.abs(S.z - b.z) < b.hd + 3)) {
+        let d = Math.sqrt(d2), nx, nz;
+        if (d < 1e-4) { nx = S.x < b.x ? -1 : 1; nz = 0; d = 0; } else { nx = dx / d; nz = dz / d; }
+        S.x += nx * (2.4 - d); S.z += nz * (2.4 - d);
+        const vn = S.vx * nx + S.vz * nz; if (vn < 0) { S.vx -= 1.35 * vn * nx; S.vz -= 1.35 * vn * nz; S.vx *= 0.85; S.vz *= 0.85; }
+      }
+    }
+    if (Math.abs(S.x) > LIM) { S.x = Math.sign(S.x) * LIM; S.vx *= -0.3; } if (Math.abs(S.z) > LIM) { S.z = Math.sign(S.z) * LIM; S.vz *= -0.3; }
+
+    const spd = Math.hypot(S.vx, S.vz);
+    g.position.set(S.x, 0, S.z); g.rotation.y = S.h; g.rotation.z = -S.steer * Math.min(1, spd / 30) * 0.04; g.rotation.x = (dn && vf > 1 ? 0.02 : up ? -0.015 : 0);
+    if (!wheels.current) { wheels.current = []; g.traverse((o) => { if (o.name === 'wheel') wheels.current.push(o); }); }
+    S.rot += vf * dt / 0.36; wheels.current.forEach((w) => { w.children.forEach((c) => (c.rotation.x = S.rot)); });
+
+    // camera
+    const cam = state.camera; const mode = live.cam;
+    S.yaw *= Math.exp(-1.5 * dt * (keys.size ? 1 : 0.4));
+    if (mode === 0) {
+      const a = S.h + S.yaw, back = 8.5 + spd * 0.03;
+      const tx = S.x - Math.sin(a) * back, tz = S.z - Math.cos(a) * back;
+      cam.position.lerp(new THREE.Vector3(tx, 3.6 + spd * 0.01, tz), 1 - Math.exp(-7 * dt));
+      cam.lookAt(S.x + nfx * 5, 1.2, S.z + nfz * 5);
+      cam.fov += ((62 + (nit ? 14 : 0) + spd * 0.2) - cam.fov) * Math.min(1, 4 * dt);
+    } else if (mode === 1) {
+      cam.position.set(S.x + nfx * 0.9, 1.55, S.z + nfz * 0.9); cam.lookAt(S.x + nfx * 20 + nrx * -S.yaw * 4, 1.4, S.z + nfz * 20); cam.fov = 75;
+    } else {
+      const a = S.h + 0.9 + state.clock.elapsedTime * 0.2;
+      cam.position.lerp(new THREE.Vector3(S.x + Math.sin(a) * 9, 2.2, S.z + Math.cos(a) * 9), 1 - Math.exp(-4 * dt)); cam.lookAt(S.x, 1, S.z); cam.fov = 50;
+    }
+    cam.updateProjectionMatrix();
+
+    // HUD data
+    const kmh = spd * 3.6; const gearTop = spec.top / 6; const gear = vf < -0.5 ? 'R' : Math.min(6, 1 + Math.floor(Math.abs(vf) / gearTop));
+    const frac = (Math.abs(vf) % gearTop) / gearTop;
+    Object.assign(live, { speed: kmh, gear, rpm: Math.min(1, 0.25 + frac * 0.7 + (up ? 0.05 : 0)), nitro: S.nitro, x: S.x, z: S.z, h: S.h });
+
+    // race logic
+    if (R.status === 'countdown') {
+      R.t0 = (R.t0 || 0) + dt; R.count = 3 - Math.floor(R.t0); if (R.t0 >= 3.6) { R.status = 'running'; R.time = 0; }
+    } else if (R.status === 'running') {
+      R.time += dt; const e = live.event; const c = e.cps[R.cp];
+      if (Math.hypot(S.x - c[0], S.z - c[1]) < 14) {
+        R.cp++;
+        if (R.cp >= e.cps.length) {
+          R.status = 'finished'; const beat = R.time <= e.target;
+          const cash = e.reward + (beat ? e.bonus : 0), xp = beat ? 600 : 300;
+          const prevBest = useStore.getState().best[e.id];
+          useStore.getState().award(e.id, R.time, cash, xp);
+          R.result = { time: R.time, cash, xp, beat, record: !prevBest || R.time < prevBest }; live.cp = null;
+        } else live.cp = e.cps[R.cp];
+      }
+    }
+  });
+
+  return (
+    <group ref={group} position={[SPAWN[0], 0, SPAWN[1]]}>
+      <CarModel id={selected} color={p.color} finish={p.finish} />
+      <spotLight position={[0, 1, 1]} angle={0.5} penumbra={0.6} intensity={60} distance={50} color="#fff2d0" />
+    </group>
+  );
+}
+
+function Checkpoint() {
+  const ref = useRef();
+  useFrame((st) => {
+    const m = ref.current; if (!m) return; m.visible = !!live.cp;
+    if (live.cp) { m.position.set(live.cp[0], 6, live.cp[1]); m.rotation.y = st.clock.elapsedTime; m.scale.setScalar(1 + Math.sin(st.clock.elapsedTime * 4) * 0.05); }
+  });
+  return (
+    <group ref={ref} visible={false}>
+      <mesh><cylinderGeometry args={[13, 13, 12, 24, 1, true]} /><meshBasicMaterial color="#00e5ff" transparent opacity={0.22} side={THREE.DoubleSide} toneMapped={false} depthWrite={false} /></mesh>
+      <mesh position={[0, -5.9, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[13, 0.25, 8, 40]} /><meshBasicMaterial color="#ff2d95" toneMapped={false} /></mesh>
+    </group>
+  );
+}
+
+export default function Game() {
+  const quality = useStore((s) => s.quality);
+  return (
+    <Canvas shadows={quality === 'high'} dpr={quality === 'high' ? [1, 2] : 1} camera={{ position: [0, 4, 30], fov: 62, far: 700 }} gl={{ antialias: quality === 'high', toneMapping: THREE.ACESFilmicToneMapping }}>
+      <World quality={quality} />
+      <PlayerCar />
+      <Checkpoint />
+    </Canvas>
+  );
+}
