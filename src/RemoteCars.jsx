@@ -17,7 +17,7 @@ function nameTexture(name) {
 function RemoteCar({ p }) {
   const g = useRef(); const target = useRef({ x: p.x, z: p.z, h: p.h });
   useEffect(() => { target.current = { x: p.x, z: p.z, h: p.h }; }, [p.x, p.z, p.h]);
-  const tex = React.useMemo(() => { const t = new THREE.CanvasTexture(nameTexture(p.name)); t.colorSpace = 'srgb'; return t; }, [p.name]);
+  const tex = React.useMemo(() => { const t = new THREE.CanvasTexture(nameTexture(p.name || 'DRIVER')); t.colorSpace = 'srgb'; return t; }, [p.name]);
   useEffect(() => () => tex.dispose(), [tex]);
   useFrame((_, dt) => {
     const m = g.current; if (!m) return;
@@ -27,13 +27,16 @@ function RemoteCar({ p }) {
   });
   return (
     <group ref={g} position={[p.x, 0, p.z]} rotation={[0, p.h, 0]}>
-      <CarModel id={p.car} color={p.color} finish="gloss" />
-      <sprite position={[0, 3.1, 0]} scale={[5, 1.25, 1]}><spriteMaterial map={tex} transparent depthWrite={false} toneMapped={false} /></sprite>
+      <CarModel id={p.car || 'kaze'} color={p.color || '#e11d48'} finish="gloss" />
+      <sprite position={[0, 3.2, 0]} scale={[2.2, 0.55, 1]}><spriteMaterial map={tex} transparent depthWrite={false} toneMapped={false} /></sprite>
     </group>
   );
 }
 
-export default function RemoteCars() {
+// Other drivers: free-roam cruisers, or only the rivals in a race.
+export default function RemoteCars({ race = false }) {
   const players = useNet((s) => s.players);
-  return players.map((p) => <RemoteCar key={p.id} p={p} />);
+  const racePlayers = useNet((s) => s.racePlayers);
+  const list = race ? Object.values(racePlayers) : players;
+  return list.filter((p) => p && p.x != null).map((p) => <RemoteCar key={p.id} p={p} />);
 }

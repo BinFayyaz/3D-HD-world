@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import * as THREE from 'three';
-import { Stars } from '@react-three/drei';
+import Sky from './sky.jsx';
 import { buildings, roadLines, BLOCK, ROAD, MIN, MAX } from './world.js';
 
 function windowTexture() {
@@ -68,12 +68,8 @@ function Roads() {
 export default function World({ quality }) {
   return (
     <>
-      <color attach="background" args={['#070914']} />
       <fog attach="fog" args={['#0a0d1f', 60, 330]} />
-      <ambientLight intensity={0.55} color="#7f8cff" />
-      <hemisphereLight args={['#6b7bff', '#1a1020', 0.6]} />
-      <directionalLight position={[80, 120, 40]} intensity={1.1} color="#a9b8ff" />
-      <Stars radius={400} depth={50} count={quality === 'high' ? 2500 : 600} factor={6} fade />
+      <Sky quality={quality} />
       <Roads />
       <Buildings />
     </>

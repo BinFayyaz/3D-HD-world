@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { useStore } from './store.js';
 import { useNet, ROOM_LABELS } from './net.js';
+import Chat from './Chat.jsx';
 
 export default function Lobby() {
   const { driverName, setDriverName, mpRoom, setMpRoom, startWorld, go, selected, paints, cash } = useStore();
@@ -34,6 +35,7 @@ export default function Lobby() {
           <span className="me">{driverName || 'DRIVER'} (you)</span>
           {players.map((p) => <span key={p.id}>{p.name}</span>)}
         </div>
+        <Chat title="ROOM CHAT" />
         <button className="btn" disabled={status !== 'on'} onClick={() => startWorld()}>ENTER CITY</button>
         <button className="btn ghost" onClick={leave}>← BACK</button>
         <div className="lbl">HOT CASH ${cash.toLocaleString()} · CAR {selected.toUpperCase()}</div>
