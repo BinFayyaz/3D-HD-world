@@ -20,7 +20,7 @@ export const useNet = create((set, get) => ({
       if (socket !== ws) return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
       const s = get();
-      if (m.t === 'welcome') set({ id: m.id, players: m.players });
+      if (m.t === 'welcome') set({ id: m.id, players: (m.players || []).filter(Boolean) });
       else if (m.t === 'join') set({ players: [...s.players.filter((p) => p.id !== m.p.id), m.p] });
       else if (m.t === 'leave') set({ players: s.players.filter((p) => p.id !== m.id) });
       else if (m.t === 'p') set({ players: s.players.map((p) => (p.id === m.id ? { ...p, x: m.x, z: m.z, h: m.h } : p)) });

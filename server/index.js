@@ -31,6 +31,7 @@ wss.on('connection', (ws, req) => {
     x: 0, z: 0, h: 0,
   };
   ws.alive = true;
+  ws.p = p;
   players.set(p.id, ws);
   send(ws, { t: 'welcome', id: p.id, room, players: [...players.values()].filter((w) => w !== ws).map((w) => w.p) });
   for (const w of players.values()) if (w !== ws) send(w, { t: 'join', p });
