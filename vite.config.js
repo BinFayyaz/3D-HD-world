@@ -5,5 +5,9 @@ const previewHost = process.env.BASE44_PREVIEW_MODE === '1' && process.env.BASE4
   ? ['.' + process.env.BASE44_SANDBOX_HOST_DOMAIN, '.base44-preview.app'] : undefined;
 export default defineConfig({
   plugins: [react()],
-  server: { host: '0.0.0.0', port: 3000, watch: { usePolling: true }, ...(previewHost && { allowedHosts: previewHost }) },
+  server: {
+    host: '0.0.0.0', port: 3000, watch: { usePolling: true }, ...(previewHost && { allowedHosts: previewHost }),
+    // same-origin WebSocket relay for multiplayer (/mp -> mp service)
+    proxy: { '/mp': { target: process.env.MP_URL || 'http://localhost:3001', ws: true } },
+  },
 });

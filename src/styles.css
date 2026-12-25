@@ -26,3 +26,27 @@ nav{display:flex;flex-direction:column;gap:8px;width:min(320px,86vw)}
 .chip{background:rgba(255,255,255,.06);border:1px solid #4b5578;color:#fff;padding:7px 12px;font-size:11px;letter-spacing:.1em;cursor:pointer}.chip.on{background:#00e5ff;color:#000;border-color:#00e5ff}.msg{color:#ffd400;font-size:13px}
 .list{display:flex;align-items:center;justify-content:center}.wide{width:min(560px,92vw);display:flex;flex-direction:column;gap:10px}.ev{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border:1px solid #333b5c;background:rgba(255,255,255,.04)}.ev p{margin:4px 0;color:#8a94b8;font-size:13px}.ev em{color:#ff2d95;font-size:12px;margin-left:6px}.ev small{color:#ffd400}
 @media(max-width:700px){.side{left:10px;right:10px;top:auto;height:55%;width:auto}.gauges{width:150px;right:10px}.speed b{font-size:44px}.help{display:none}.garage .gcanvas{height:45%!important}}
+/* multiplayer */
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#4b5578;margin-right:8px;vertical-align:middle}
+.dot.on{background:#22c55e;box-shadow:0 0 10px #22c55e}.dot.connecting{background:#ffd400}.dot.off{background:#ef4444}
+.net{position:absolute;left:14px;top:78px;font-size:11px;letter-spacing:.15em;min-width:170px}
+.netrow{color:#00e5ff}.netlist{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.netlist span{background:rgba(255,255,255,.07);border:1px solid #333b5c;padding:3px 8px;border-radius:3px;font-size:11px;letter-spacing:.06em}
+.netlist .me{border-color:#00e5ff;color:#00e5ff}
+.statusline{font-size:12px;letter-spacing:.15em;color:#8a94b8;margin:10px 0}
+.sub{color:#8a94b8;font-size:13px;margin:0}
+.input{background:rgba(255,255,255,.06);border:1px solid #4b5578;color:#fff;padding:10px 12px;font-size:15px;letter-spacing:.1em;font-weight:700;text-transform:uppercase}
+.input:focus{outline:none;border-color:#00e5ff;box-shadow:0 0 12px rgba(0,229,255,.3)}
+.row.left{justify-content:flex-start}.lobby-list{min-height:26px}
+@media(max-width:700px){.net{top:74px;font-size:10px}}
+
+/* chat + race lobbies */
+.chat{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.chatlog{height:120px;overflow:auto;background:rgba(255,255,255,.04);border:1px solid #333b5c;padding:8px;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.chatmsg{display:flex;gap:8px;line-height:1.35}.chatmsg b{color:#00e5ff;font-size:11px;letter-spacing:.08em;white-space:nowrap}.chatmsg span{color:#dfe6ff;word-break:break-word}
+.chatmsg.mine b{color:#ff2d95}
+.chatform{display:flex;gap:8px}.chatform .input{flex:1;font-size:13px;padding:8px 10px}
+.muted{color:#6b7699;font-size:12px}
+.input.code{width:96px;text-align:center;padding:8px}
+.code{color:#ffd400;letter-spacing:.2em;margin-left:8px}
+.lobby{max-height:92vh;overflow:auto}

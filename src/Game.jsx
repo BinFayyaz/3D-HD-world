@@ -6,6 +6,13 @@ import CarModel from './CarModel.jsx';
 import { CARS, EVENTS } from './data.js';
 import { useStore, live } from './store.js';
 import { buildings, LIM } from './world.js';
+import RemoteCars from './RemoteCars.jsx';
+import RaceTrack from './RaceTrack.jsx';
+import Traffic from './traffic.jsx';
+import { useNet, sendState, SPAWNS } from './net.js';
+import { TRACK, gridSlot, CP_RADIUS } from './race.js';
+import { env } from './env.js';
+import { playHorn } from './audio.js';
 
 export const keys = new Set();
 const SPAWN = [0, 20, 0];
@@ -18,26 +25,41 @@ function startEvent(id) {
 export function stopEvent() { live.event = null; live.cp = null; live.race = { status: 'idle', eventId: null, count: 3, time: 0, cp: 0, total: 0, result: null }; }
 export function launchEvent(id) { live.resetTo = EVENTS[id].start; startEvent(id); }
 
+// Peer cars we can bump into: free-roam drivers, or race rivals in a race.
+function peerCars() {
+  const net = useNet.getState();
+  return live.mp ? Object.values(net.racePlayers).filter((p) => p && p.x != null) : net.players.filter((p) => p && p.x != null);
+}
+
 function PlayerCar() {
-  const group = useRef(); const wheels = useRef(null);
-  const s = useRef({ x: SPAWN[0], z: SPAWN[1], h: SPAWN[2], vx: 0, vz: 0, nitro: 100, yaw: 0, steer: 0, rot: 0 });
+  const group = useRef(); const wheels = useRef(null); const netAcc = useRef(0); const head = useRef();
+  const worldMode = useStore((s) => s.worldMode);
+  const spawn = worldMode === 'race' ? gridSlot(0) : useNet.getState().status === 'on' ? SPAWNS[useNet.getState().room] || SPAWN : SPAWN;
+  const s = useRef({ x: spawn[0], z: spawn[1], h: spawn[2], vx: 0, vz: 0, nitro: 100, yaw: 0, steer: 0, rot: 0 });
   const { selected, paints } = useStore();
   const p = paints[selected]; const spec = CARS[selected];
 
   useEffect(() => {
-    const dn = (e) => { if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); keys.add(e.code);
-      if (e.code === 'KeyC') live.cam = (live.cam + 1) % 3; if (e.code === 'KeyR') live.resetTo = live.event ? live.event.start : [SPAWN[0], SPAWN[1], 0]; };
+    const dn = (e) => {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+      keys.add(e.code);
+      if (e.code === 'KeyC') live.cam = (live.cam + 1) % 3;
+      if (e.code === 'KeyR') live.resetTo = live.mp ? gridSlot(mySlot()) : live.event ? live.event.start : [SPAWN[0], SPAWN[1], 0];
+      if (e.code === 'KeyH' && !e.repeat) { playHorn(0.9); useNet.getState().horn(); }
+    };
     const up = (e) => keys.delete(e.code);
     const mm = (e) => { if (e.buttons & 1) s.current.yaw = Math.max(-2, Math.min(2, s.current.yaw - e.movementX * 0.01)); };
     window.addEventListener('keydown', dn); window.addEventListener('keyup', up); window.addEventListener('pointermove', mm);
     const pe = useStore.getState().pendingEvent; if (pe) { launchEvent(pe); useStore.setState({ pendingEvent: null }); }
+    if (useNet.getState().status === 'on') live.resetTo = useNet.getState().race ? gridSlot(mySlot()) : spawn;
     return () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); window.removeEventListener('pointermove', mm); keys.clear(); };
   }, []);
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 0.05); const S = s.current; const g = group.current; if (!g) return;
     if (live.resetTo) { const [x, z, h] = live.resetTo; Object.assign(S, { x, z, h: h || 0, vx: 0, vz: 0 }); live.resetTo = null; }
-    const R = live.race; const frozen = R.status === 'countdown' || R.status === 'finished';
+    const R = live.race; const M = live.mp;
+    const frozen = (R.status === 'countdown' || R.status === 'finished') || (M && M.status === 'countdown');
     const K = (c) => keys.has(c); const up = (K('KeyW') || K('ArrowUp')) && !frozen, dn = (K('KeyS') || K('ArrowDown')) && !frozen;
     const steerIn = (K('KeyA') || K('ArrowLeft') ? 1 : 0) - (K('KeyD') || K('ArrowRight') ? 1 : 0);
     const hb = K('Space'); const nit = (K('ShiftLeft') || K('ShiftRight')) && S.nitro > 0 && up;
@@ -69,12 +91,24 @@ function PlayerCar() {
         const vn = S.vx * nx + S.vz * nz; if (vn < 0) { S.vx -= 1.35 * vn * nx; S.vz -= 1.35 * vn * nz; S.vx *= 0.85; S.vz *= 0.85; }
       }
     }
+    // collisions with other drivers' cars: push apart, lose the speed going into them
+    for (const o of peerCars()) {
+      const dx = S.x - o.x, dz = S.z - o.z; const d = Math.hypot(dx, dz); const min = 4.1;
+      if (d < min && d > 1e-4) {
+        const nx = dx / d, nz = dz / d;
+        S.x = o.x + nx * min; S.z = o.z + nz * min;
+        const vn = S.vx * nx + S.vz * nz;
+        if (vn < 0) { S.vx -= 1.25 * vn * nx; S.vz -= 1.25 * vn * nz; }
+        S.vx *= 0.82; S.vz *= 0.82;
+      }
+    }
     if (Math.abs(S.x) > LIM) { S.x = Math.sign(S.x) * LIM; S.vx *= -0.3; } if (Math.abs(S.z) > LIM) { S.z = Math.sign(S.z) * LIM; S.vz *= -0.3; }
 
     const spd = Math.hypot(S.vx, S.vz);
     g.position.set(S.x, 0, S.z); g.rotation.y = S.h; g.rotation.z = -S.steer * Math.min(1, spd / 30) * 0.04; g.rotation.x = (dn && vf > 1 ? 0.02 : up ? -0.015 : 0);
     if (!wheels.current) { wheels.current = []; g.traverse((o) => { if (o.name === 'wheel') wheels.current.push(o); }); }
     S.rot += vf * dt / 0.36; wheels.current.forEach((w) => { w.children.forEach((c) => (c.rotation.x = S.rot)); });
+    if (head.current) head.current.intensity = 18 + env.night * 150;
 
     // camera
     const cam = state.camera; const mode = live.cam;
@@ -93,25 +127,47 @@ function PlayerCar() {
     }
     cam.updateProjectionMatrix();
 
+    // multiplayer: publish our transform ~12 times a second
+    if (useNet.getState().status === 'on') { netAcc.current += dt; if (netAcc.current >= 0.08) { netAcc.current = 0; sendState(S.x, S.z, S.h); } }
+
     // HUD data
     const kmh = spd * 3.6; const gearTop = spec.top / 6; const gear = vf < -0.5 ? 'R' : Math.min(6, 1 + Math.floor(Math.abs(vf) / gearTop));
     const frac = (Math.abs(vf) % gearTop) / gearTop;
     Object.assign(live, { speed: kmh, gear, rpm: Math.min(1, 0.25 + frac * 0.7 + (up ? 0.05 : 0)), nitro: S.nitro, x: S.x, z: S.z, h: S.h });
 
-    // race logic
-    if (R.status === 'countdown') {
-      R.t0 = (R.t0 || 0) + dt; R.count = 3 - Math.floor(R.t0); if (R.t0 >= 3.6) { R.status = 'running'; R.time = 0; }
-    } else if (R.status === 'running') {
-      R.time += dt; const e = live.event; const c = e.cps[R.cp];
-      if (Math.hypot(S.x - c[0], S.z - c[1]) < 14) {
-        R.cp++;
-        if (R.cp >= e.cps.length) {
-          R.status = 'finished'; const beat = R.time <= e.target;
-          const cash = e.reward + (beat ? e.bonus : 0), xp = beat ? 600 : 300;
-          const prevBest = useStore.getState().best[e.id];
-          useStore.getState().award(e.id, R.time, cash, xp);
-          R.result = { time: R.time, cash, xp, beat, record: !prevBest || R.time < prevBest }; live.cp = null;
-        } else live.cp = e.cps[R.cp];
+    // multiplayer race: countdown, checkpoint gates, laps, finish
+    if (M) {
+      if (M.status === 'countdown') { M.t0 += dt; if (M.t0 >= 3.6) { M.status = 'running'; M.time = 0; } }
+      else if (M.status === 'running') {
+        M.time += dt;
+        const c = TRACK.cps[M.cp];
+        if (c && Math.hypot(S.x - c[0], S.z - c[1]) < CP_RADIUS) {
+          M.cp++;
+          if (M.cp >= TRACK.cps.length) {
+            M.cp = 0; M.lap++;
+            if (M.lap > M.laps) { M.status = 'finished'; M.result = { time: M.time }; useNet.getState().finish(M.time); }
+          }
+          useNet.getState().progress(M.cp, M.lap);
+        }
+      }
+    }
+
+    // solo event logic
+    if (!M) {
+      if (R.status === 'countdown') {
+        R.t0 = (R.t0 || 0) + dt; R.count = 3 - Math.floor(R.t0); if (R.t0 >= 3.6) { R.status = 'running'; R.time = 0; }
+      } else if (R.status === 'running') {
+        R.time += dt; const e = live.event; const c = e.cps[R.cp];
+        if (Math.hypot(S.x - c[0], S.z - c[1]) < 14) {
+          R.cp++;
+          if (R.cp >= e.cps.length) {
+            R.status = 'finished'; const beat = R.time <= e.target;
+            const cash = e.reward + (beat ? e.bonus : 0), xp = beat ? 600 : 300;
+            const prevBest = useStore.getState().best[e.id];
+            useStore.getState().award(e.id, R.time, cash, xp);
+            R.result = { time: R.time, cash, xp, beat, record: !prevBest || R.time < prevBest }; live.cp = null;
+          } else live.cp = e.cps[R.cp];
+        }
       }
     }
   });
@@ -119,9 +175,15 @@ function PlayerCar() {
   return (
     <group ref={group} position={[SPAWN[0], 0, SPAWN[1]]}>
       <CarModel id={selected} color={p.color} finish={p.finish} />
-      <spotLight position={[0, 1, 1]} angle={0.5} penumbra={0.6} intensity={60} distance={50} color="#fff2d0" />
+      <spotLight ref={head} position={[0, 1.1, 2.2]} angle={0.55} penumbra={0.7} intensity={60} distance={70} color="#fff2d0" />
     </group>
   );
+}
+
+function mySlot() {
+  const net = useNet.getState();
+  const me = net.race && net.race.members.find((m) => m.id === net.id);
+  return me ? me.slot : 0;
 }
 
 function Checkpoint() {
@@ -140,10 +202,29 @@ function Checkpoint() {
 
 export default function Game() {
   const quality = useStore((s) => s.quality);
+  const worldMode = useStore((s) => s.worldMode);
+
+  // begin a multiplayer race once the host starts it
+  useEffect(() => {
+    if (worldMode !== 'race') return;
+    const begin = () => {
+      const net = useNet.getState();
+      if (!net.race || !net.race.started) return;
+      live.mp = { status: 'countdown', t0: 0, time: 0, cp: 0, lap: 1, laps: TRACK.laps, result: null };
+      live.resetTo = gridSlot(mySlot());
+    };
+    begin();
+    const unsub = useNet.subscribe((st) => { if (st.race && st.race.started && !live.mp) begin(); });
+    return () => { unsub(); live.mp = null; };
+  }, [worldMode]);
+
   return (
     <Canvas shadows={quality === 'high'} dpr={quality === 'high' ? [1, 2] : 1} camera={{ position: [0, 4, 30], fov: 62, far: 700 }} gl={{ antialias: quality === 'high', toneMapping: THREE.ACESFilmicToneMapping }}>
       <World quality={quality} />
+      <Traffic />
       <PlayerCar />
+      <RemoteCars race={worldMode === 'race'} />
+      {worldMode === 'race' && <RaceTrack />}
       <Checkpoint />
     </Canvas>
   );

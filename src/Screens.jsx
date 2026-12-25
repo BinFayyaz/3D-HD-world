@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { OrbitControls, Stars } from '@react-three/drei';
 import * as THREE from 'three';
 import CarModel from './CarModel.jsx';
 import { CARS, PAINTS, FINISHES, EVENTS, levelOf } from './data.js';
 import { useStore } from './store.js';
+import { useNet } from './net.js';
 
 export function Menu() {
   const { go, startWorld, started, cash, xp } = useStore();
   const items = [
-    started && ['CONTINUE', () => startWorld()], ['ENTER OPEN WORLD', () => startWorld()], ['GARAGE', () => go('garage')], ['CAR DEALERSHIP', () => go('dealer')],
+    started && ['CONTINUE', () => startWorld()], ['ENTER OPEN WORLD', () => startWorld()], ['MULTIPLAYER', () => go('lobby')], ['GARAGE', () => go('garage')], ['CAR DEALERSHIP', () => go('dealer')],
     ['RACE EVENTS', () => go('events')], ['LEADERBOARDS', () => go('boards')], ['SETTINGS', () => go('settings')],
   ].filter(Boolean);
   return (
@@ -60,9 +61,46 @@ export function Garage({ dealer }) {
 }
 
 export function Events() {
-  const { startWorld, go, best } = useStore();
+  const { startWorld, go, best, mpRoom, driverName, selected, paints } = useStore();
+  const status = useNet((s) => s.status);
+  const races = useNet((s) => s.races);
+  const error = useNet((s) => s.error);
+  const [pub, setPub] = useState(true);
+  const [code, setCode] = useState('');
+
+  // Race lobbies live on the relay, so connect (or refresh the list) on arrival.
+  useEffect(() => {
+    const net = useNet.getState();
+    if (net.status === 'off') net.connect({ room: mpRoom, name: driverName, car: selected, color: paints[selected].color });
+    else net.listRaces();
+    const i = setInterval(() => { if (useNet.getState().status === 'on') useNet.getState().listRaces(); }, 3000);
+    return () => clearInterval(i);
+  }, []);
+
+  const create = () => { useNet.getState().createRace(pub); go('raceLobby'); };
+  const join = (id, c) => { useNet.getState().joinRace(id, c); go('raceLobby'); };
+
   return (
     <div className="screen list"><div className="panel wide"><h2>RACE EVENTS</h2>
+      <p className="sub">Multiplayer races run on the CITY LOOP: 2 laps, up to 8 drivers, host starts when 2 are in.</p>
+      <div className="lbl">CREATE LOBBY</div>
+      <div className="row left">
+        <button className={'chip ' + (pub ? 'on' : '')} onClick={() => setPub(true)}>PUBLIC</button>
+        <button className={'chip ' + (!pub ? 'on' : '')} onClick={() => setPub(false)}>PRIVATE</button>
+        <button className="btn small" disabled={status !== 'on'} onClick={create}>CREATE</button>
+      </div>
+      <div className="lbl">JOIN LOBBY</div>
+      {races.length === 0 && <p className="sub">{status === 'on' ? 'No public lobbies right now — create one and share the code.' : 'Connecting to the multiplayer server…'}</p>}
+      {races.map((r) => (
+        <div key={r.id} className="ev"><div><b>{r.host}'s LOBBY</b> <em>{r.public ? 'PUBLIC' : 'PRIVATE'}</em><p>{r.count}/{r.max} drivers · {r.started ? 'racing' : 'waiting'}</p></div>
+          <button className="btn small" disabled={r.started} onClick={() => join(r.id)}>JOIN</button></div>
+      ))}
+      <div className="row left">
+        <input className="input code" value={code} maxLength={4} placeholder="CODE" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        <button className="btn small" disabled={status !== 'on' || code.length < 4} onClick={() => join(null, code)}>JOIN BY CODE</button>
+      </div>
+      {error && <div className="msg">{error}</div>}
+      <div className="lbl">SOLO EVENTS</div>
       {Object.values(EVENTS).map((e) => (
         <div key={e.id} className="ev"><div><b>{e.name}</b> <em>{e.type}</em><p>{e.desc} Beat {e.target}s for a bonus. Reward ${e.reward.toLocaleString()} + ${e.bonus.toLocaleString()}.</p>{best[e.id] && <small>Best: {best[e.id].toFixed(2)}s</small>}</div>
           <button className="btn" onClick={() => startWorld(e.id)}>START</button></div>
