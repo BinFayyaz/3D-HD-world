@@ -6,6 +6,8 @@ import CarModel from './CarModel.jsx';
 import { CARS, EVENTS } from './data.js';
 import { useStore, live } from './store.js';
 import { buildings, LIM } from './world.js';
+import RemoteCars from './RemoteCars.jsx';
+import { useNet, sendState, SPAWNS } from './net.js';
 
 export const keys = new Set();
 const SPAWN = [0, 20, 0];
@@ -19,8 +21,10 @@ export function stopEvent() { live.event = null; live.cp = null; live.race = { s
 export function launchEvent(id) { live.resetTo = EVENTS[id].start; startEvent(id); }
 
 function PlayerCar() {
-  const group = useRef(); const wheels = useRef(null);
-  const s = useRef({ x: SPAWN[0], z: SPAWN[1], h: SPAWN[2], vx: 0, vz: 0, nitro: 100, yaw: 0, steer: 0, rot: 0 });
+  const group = useRef(); const wheels = useRef(null); const netAcc = useRef(0);
+  const net = useNet.getState();
+  const spawn = net.status === 'on' ? SPAWNS[net.room] || SPAWN : SPAWN;
+  const s = useRef({ x: spawn[0], z: spawn[1], h: spawn[2], vx: 0, vz: 0, nitro: 100, yaw: 0, steer: 0, rot: 0 });
   const { selected, paints } = useStore();
   const p = paints[selected]; const spec = CARS[selected];
 
@@ -31,6 +35,7 @@ function PlayerCar() {
     const mm = (e) => { if (e.buttons & 1) s.current.yaw = Math.max(-2, Math.min(2, s.current.yaw - e.movementX * 0.01)); };
     window.addEventListener('keydown', dn); window.addEventListener('keyup', up); window.addEventListener('pointermove', mm);
     const pe = useStore.getState().pendingEvent; if (pe) { launchEvent(pe); useStore.setState({ pendingEvent: null }); }
+    if (useNet.getState().status === 'on') live.resetTo = spawn;
     return () => { window.removeEventListener('keydown', dn); window.removeEventListener('keyup', up); window.removeEventListener('pointermove', mm); keys.clear(); };
   }, []);
 
@@ -93,6 +98,9 @@ function PlayerCar() {
     }
     cam.updateProjectionMatrix();
 
+    // multiplayer: publish our transform ~12 times a second
+    if (useNet.getState().status === 'on') { netAcc.current += dt; if (netAcc.current >= 0.08) { netAcc.current = 0; sendState(S.x, S.z, S.h); } }
+
     // HUD data
     const kmh = spd * 3.6; const gearTop = spec.top / 6; const gear = vf < -0.5 ? 'R' : Math.min(6, 1 + Math.floor(Math.abs(vf) / gearTop));
     const frac = (Math.abs(vf) % gearTop) / gearTop;
@@ -144,6 +152,7 @@ export default function Game() {
     <Canvas shadows={quality === 'high'} dpr={quality === 'high' ? [1, 2] : 1} camera={{ position: [0, 4, 30], fov: 62, far: 700 }} gl={{ antialias: quality === 'high', toneMapping: THREE.ACESFilmicToneMapping }}>
       <World quality={quality} />
       <PlayerCar />
+      <RemoteCars />
       <Checkpoint />
     </Canvas>
   );

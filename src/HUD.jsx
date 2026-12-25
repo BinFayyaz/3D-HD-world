@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { live, useStore } from './store.js';
 import { EVENTS, levelOf } from './data.js';
 import { launchEvent, stopEvent } from './Game.jsx';
+import { useNet } from './net.js';
 import { roadLines } from './world.js';
 
 function MiniMap() {
@@ -21,6 +22,20 @@ function MiniMap() {
   return <canvas ref={ref} width="140" height="140" className="minimap" />;
 }
 
+function NetPanel() {
+  const status = useNet((s) => s.status);
+  const room = useNet((s) => s.room);
+  const players = useNet((s) => s.players);
+  const name = useStore((s) => s.driverName);
+  if (status === 'off' && !players.length) return null;
+  return (
+    <div className="panel net">
+      <div className="netrow"><i className={'dot ' + status} />{status === 'on' ? 'ONLINE' : 'CONNECTING'} · {room.toUpperCase()} · {status === 'on' ? players.length + 1 : 0}</div>
+      <div className="netlist"><span className="me">{name || 'DRIVER'} (you)</span>{players.map((p) => <span key={p.id}>{p.name}</span>)}</div>
+    </div>
+  );
+}
+
 export default function HUD() {
   const [, tick] = useState(0);
   const { cash, xp, go } = useStore();
@@ -30,8 +45,9 @@ export default function HUD() {
   return (
     <div className="hud">
       <div className="hud-top"><div className="panel cash">HOT CASH <b>${cash.toLocaleString()}</b><span>LVL {levelOf(xp)}</span></div>
-        <button className="btn small" onClick={() => { stopEvent(); go('menu'); }}>☰ MENU</button></div>
+        <button className="btn small" onClick={() => { stopEvent(); useNet.getState().disconnect(); go('menu'); }}>☰ MENU</button></div>
       <MiniMap />
+      <NetPanel />
       {R.status !== 'idle' && (
         <div className="panel race">
           <div>{ev.name.toUpperCase()}</div>

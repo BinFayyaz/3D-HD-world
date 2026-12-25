@@ -8,8 +8,11 @@ export const useStore = create(
       cash: 2000, xp: 0, owned: ['kaze'], selected: 'kaze',
       paints: { kaze: { color: '#e11d48', finish: 'gloss' }, vortex: { color: '#3b82f6', finish: 'metallic' }, phantom: { color: '#111827', finish: 'matte' } },
       best: {}, quality: 'high', started: false,
+      driverName: 'DRIVER', mpRoom: 'downtown',
       screen: 'menu', pendingEvent: null,
       go: (screen) => set({ screen }),
+      setDriverName: (driverName) => set({ driverName: driverName.slice(0, 14) }),
+      setMpRoom: (mpRoom) => set({ mpRoom }),
       startWorld: (pendingEvent = null) => set({ screen: 'world', pendingEvent, started: true }),
       select: (id) => get().owned.includes(id) && set({ selected: id }),
       buy: (id) => {

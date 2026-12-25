@@ -9,7 +9,7 @@ import { useStore } from './store.js';
 export function Menu() {
   const { go, startWorld, started, cash, xp } = useStore();
   const items = [
-    started && ['CONTINUE', () => startWorld()], ['ENTER OPEN WORLD', () => startWorld()], ['GARAGE', () => go('garage')], ['CAR DEALERSHIP', () => go('dealer')],
+    started && ['CONTINUE', () => startWorld()], ['ENTER OPEN WORLD', () => startWorld()], ['MULTIPLAYER', () => go('lobby')], ['GARAGE', () => go('garage')], ['CAR DEALERSHIP', () => go('dealer')],
     ['RACE EVENTS', () => go('events')], ['LEADERBOARDS', () => go('boards')], ['SETTINGS', () => go('settings')],
   ].filter(Boolean);
   return (
