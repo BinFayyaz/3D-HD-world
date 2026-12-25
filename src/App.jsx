@@ -1,0 +1,20 @@
+import React from 'react';
+import { useStore } from './store.js';
+import Game from './Game.jsx';
+import HUD from './HUD.jsx';
+import { Menu, Garage, Events, Boards, Settings } from './Screens.jsx';
+
+export default function App() {
+  const screen = useStore((s) => s.screen);
+  return (
+    <>
+      {screen === 'world' && <><Game /><HUD /></>}
+      {screen === 'menu' && <Menu />}
+      {screen === 'garage' && <Garage />}
+      {screen === 'dealer' && <Garage dealer />}
+      {screen === 'events' && <Events />}
+      {screen === 'boards' && <Boards />}
+      {screen === 'settings' && <Settings />}
+    </>
+  );
+}
