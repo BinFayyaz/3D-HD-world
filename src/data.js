@@ -6,7 +6,7 @@ export const CARS = {
 export const PAINTS = ['#e11d48', '#f97316', '#facc15', '#22c55e', '#06b6d4', '#3b82f6', '#a855f7', '#ec4899', '#f1f5f9', '#111827'];
 export const FINISHES = ['gloss', 'metallic', 'matte'];
 export const EVENTS = {
-  drag: { id: 'drag', name: 'Drag Strip', type: 'Drag race', desc: '300 m straight-line sprint down Main Avenue.', start: [0, 160, Math.PI], cps: [[0, -140]], target: 11, reward: 1500, bonus: 1000 },
+  drag: { id: 'drag', name: 'Drag Strip', type: 'Drag race', desc: '300 m straight-line sprint down Main Avenue.', start: [0, 160, Math.PI], cps: [[0, -140]], target: 8.5, reward: 1500, bonus: 1000 },
   street: { id: 'street', name: 'Downtown Dash', type: 'Street race', desc: 'Point-to-point run through 5 checkpoints.', start: [-180, -120, 0], cps: [[-180, 120], [0, 120], [0, -60], [120, -60], [120, -120]], target: 55, reward: 2500, bonus: 1500 },
 };
 export const levelOf = (xp) => 1 + Math.floor(xp / 1000);

@@ -5,6 +5,7 @@ import { launchEvent, stopEvent } from './Game.jsx';
 import { useNet } from './net.js';
 import { TRACK } from './race.js';
 import { roadLines } from './world.js';
+import { env, isDark } from './env.js';
 
 function MiniMap() {
   const ref = useRef();
@@ -49,6 +50,7 @@ export default function HUD() {
   useEffect(() => { const i = setInterval(() => tick((n) => n + 1), 80); return () => clearInterval(i); }, []);
   const R = live.race; const M = live.mp; const ev = EVENTS[R.eventId];
   const race = useNet((s) => s.race);
+  const mins = Math.floor(env.t * 1440); const clock = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
   const fmt = (t) => t.toFixed(2) + 's';
   const menu = () => {
     if (useNet.getState().race) useNet.getState().leaveRace();
@@ -102,8 +104,9 @@ export default function HUD() {
         <div className="rpmbar"><i style={{ width: live.rpm * 100 + '%', background: live.rpm > 0.88 ? '#ff2d2d' : '#00e5ff' }} /></div>
         <div className="gear">GEAR <b>{live.gear}</b></div>
         <div className="nitrobar"><i style={{ width: live.nitro + '%' }} /></div><div className="lbl">NITRO</div>
+        <div className="lbl">{isDark() ? '☾' : '☀'} {clock} · LIGHTS {live.lights.head ? 'ON' : 'OFF'}</div>
       </div>
-      <div className="help">W/S drive · A/D steer · SPACE handbrake · SHIFT nitro · H horn · C camera · R reset · drag mouse to look</div>
+      <div className="help">W/S drive · A/D steer · SPACE handbrake · SHIFT nitro · L headlights · N day/night · H horn · C camera · R reset · drag mouse to look</div>
     </div>
   );
 }

@@ -81,7 +81,7 @@ wss.on('connection', (ws, req) => {
     id: nextId++, name: clean(q.get('name'), 14) || 'DRIVER',
     car: clean(q.get('car'), 12) || 'kaze',
     color: /^#[0-9a-f]{6}$/i.test(q.get('color') || '') ? q.get('color') : '#e11d48',
-    x: 0, z: 0, h: 0, raceId: null, slot: 0, lap: 0, cp: 0, finished: false, time: null,
+    x: 0, z: 0, h: 0, l: 0, raceId: null, slot: 0, lap: 0, cp: 0, finished: false, time: null,
   };
   ws.alive = true; ws.p = p; ws.room = room; ws.lastChat = 0;
   players.set(p.id, ws);
@@ -100,8 +100,9 @@ wss.on('connection', (ws, req) => {
       p.x = Math.max(-400, Math.min(400, x));
       p.z = Math.max(-400, Math.min(400, z));
       p.h = h;
-      if (race) broadcast(ws, { t: 'rp', id: p.id, name: p.name, car: p.car, color: p.color, x: p.x, z: p.z, h: p.h, lap: p.lap, cp: p.cp, finished: p.finished });
-      else broadcast(ws, { t: 'p', id: p.id, x: p.x, z: p.z, h: p.h });
+      p.l = (num(m.l) ?? 0) & 7; // light flags, see src/net.js
+      if (race) broadcast(ws, { t: 'rp', id: p.id, name: p.name, car: p.car, color: p.color, x: p.x, z: p.z, h: p.h, l: p.l, lap: p.lap, cp: p.cp, finished: p.finished });
+      else broadcast(ws, { t: 'p', id: p.id, x: p.x, z: p.z, h: p.h, l: p.l });
       return;
     }
 
