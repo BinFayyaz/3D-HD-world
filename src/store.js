@@ -31,5 +31,6 @@ export const useStore = create(
     { name: 'hotcars-save', partialize: ({ screen, pendingEvent, worldMode, ...s }) => s }
   )
 );
+// live.head: null = automatic headlights, true/false = switched by the driver
 // mutable per-frame game state shared between the 3D loop and the HUD
-export const live = { speed: 0, rpm: 0, gear: 1, nitro: 100, cam: 0, x: 0, z: 0, h: 0, race: { status: 'idle', eventId: null, count: 3, time: 0, cp: 0, total: 0, result: null }, cp: null, event: null, mp: null };
+export const live = { speed: 0, rpm: 0, gear: 1, nitro: 100, cam: 0, x: 0, z: 0, h: 0, head: null, lights: { head: false, brake: false, reverse: false }, race: { status: 'idle', eventId: null, count: 3, time: 0, cp: 0, total: 0, result: null }, cp: null, event: null, mp: null };

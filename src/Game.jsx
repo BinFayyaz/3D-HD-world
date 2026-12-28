@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import World from './World.jsx';
@@ -11,8 +11,9 @@ import RaceTrack from './RaceTrack.jsx';
 import Traffic from './traffic.jsx';
 import { useNet, sendState, SPAWNS } from './net.js';
 import { TRACK, gridSlot, CP_RADIUS } from './race.js';
-import { env } from './env.js';
+import { env, isDark, skipDayNight } from './env.js';
 import { playHorn } from './audio.js';
+import { newCar, placeCar, stepCar } from './physics.js';
 
 export const keys = new Set();
 const SPAWN = [0, 20, 0];
@@ -32,10 +33,11 @@ function peerCars() {
 }
 
 function PlayerCar() {
-  const group = useRef(); const wheels = useRef(null); const netAcc = useRef(0); const head = useRef();
+  const group = useRef(); const wheels = useRef(null); const netAcc = useRef(0); const head = useRef(); const tail = useRef();
+  const aim = useMemo(() => new THREE.Object3D(), []); // what the headlights point at, carried by the car
   const worldMode = useStore((s) => s.worldMode);
   const spawn = worldMode === 'race' ? gridSlot(0) : useNet.getState().status === 'on' ? SPAWNS[useNet.getState().room] || SPAWN : SPAWN;
-  const s = useRef({ x: spawn[0], z: spawn[1], h: spawn[2], vx: 0, vz: 0, nitro: 100, yaw: 0, steer: 0, rot: 0 });
+  const s = useRef({ ...newCar(...spawn), yaw: 0, rot: 0, pitch: 0, roll: 0 });
   const { selected, paints } = useStore();
   const p = paints[selected]; const spec = CARS[selected];
 
@@ -45,6 +47,8 @@ function PlayerCar() {
       keys.add(e.code);
       if (e.code === 'KeyC') live.cam = (live.cam + 1) % 3;
       if (e.code === 'KeyR') live.resetTo = live.mp ? gridSlot(mySlot()) : live.event ? live.event.start : [SPAWN[0], SPAWN[1], 0];
+      if (e.code === 'KeyL' && !e.repeat) live.head = !live.lights.head;
+      if (e.code === 'KeyN' && !e.repeat) skipDayNight();
       if (e.code === 'KeyH' && !e.repeat) { playHorn(0.9); useNet.getState().horn(); }
     };
     const up = (e) => keys.delete(e.code);
@@ -57,29 +61,15 @@ function PlayerCar() {
 
   useFrame((state, rawDt) => {
     const dt = Math.min(rawDt, 0.05); const S = s.current; const g = group.current; if (!g) return;
-    if (live.resetTo) { const [x, z, h] = live.resetTo; Object.assign(S, { x, z, h: h || 0, vx: 0, vz: 0 }); live.resetTo = null; }
+    if (live.resetTo) { const [x, z, h] = live.resetTo; placeCar(S, x, z, h || 0); live.resetTo = null; }
     const R = live.race; const M = live.mp;
     const frozen = (R.status === 'countdown' || R.status === 'finished') || (M && M.status === 'countdown');
     const K = (c) => keys.has(c); const up = (K('KeyW') || K('ArrowUp')) && !frozen, dn = (K('KeyS') || K('ArrowDown')) && !frozen;
     const steerIn = (K('KeyA') || K('ArrowLeft') ? 1 : 0) - (K('KeyD') || K('ArrowRight') ? 1 : 0);
-    const hb = K('Space'); const nit = (K('ShiftLeft') || K('ShiftRight')) && S.nitro > 0 && up;
-    const fx = Math.sin(S.h), fz = Math.cos(S.h), rx = -Math.cos(S.h), rz = Math.sin(S.h);
-    let vf = S.vx * fx + S.vz * fz, vl = S.vx * rx + S.vz * rz;
-    const top = spec.top * (nit ? 1.3 : 1);
-    if (up) vf += spec.accel * (nit ? 1.8 : 1) * Math.max(0.08, 1 - Math.max(vf, 0) / top) * dt;
-    else if (dn) vf += (vf > 1 ? -45 : -spec.accel * 0.5 * Math.max(0, 1 + vf / (spec.top * 0.3))) * dt;
-    else vf -= Math.sign(vf) * Math.min(Math.abs(vf), (3 + Math.abs(vf) * 0.04) * dt);
-    if (hb) vf -= Math.sign(vf) * Math.min(Math.abs(vf), 6 * dt);
-    vf -= vf * Math.abs(vf) * 0.0009 * dt * 10;
-    vl *= Math.exp(-(hb ? 1.4 : spec.grip) * dt);
-    if (nit) S.nitro = Math.max(0, S.nitro - 25 * dt); else S.nitro = Math.min(100, S.nitro + 6 * dt);
-    S.steer += (steerIn - S.steer) * Math.min(1, 8 * dt);
-    const lim = 0.9 / (1 + Math.abs(vf) / 22);
-    const rate = S.steer * lim * Math.min(1, Math.abs(vf) / 4) * Math.sign(vf || 1) * (hb ? 1.7 : 1.4);
-    S.h += rate * dt;
-    const nfx = Math.sin(S.h), nfz = Math.cos(S.h), nrx = -Math.cos(S.h), nrz = Math.sin(S.h);
-    S.vx = nfx * vf + nrx * vl; S.vz = nfz * vf + nrz * vl;
-    S.x += S.vx * dt; S.z += S.vz * dt;
+    const hb = K('Space');
+    const car = stepCar(S, { throttle: up, brake: dn, handbrake: hb, nitro: K('ShiftLeft') || K('ShiftRight'), steer: steerIn }, spec, dt);
+    const { vf } = car;
+    const nfx = Math.sin(S.h), nfz = Math.cos(S.h), nrx = -Math.cos(S.h);
     // collisions (circle vs building boxes, world bounds)
     for (const b of buildings) {
       const cx = Math.max(b.x - b.hw, Math.min(S.x, b.x + b.hw)), cz = Math.max(b.z - b.hd, Math.min(S.z, b.z + b.hd));
@@ -105,20 +95,31 @@ function PlayerCar() {
     if (Math.abs(S.x) > LIM) { S.x = Math.sign(S.x) * LIM; S.vx *= -0.3; } if (Math.abs(S.z) > LIM) { S.z = Math.sign(S.z) * LIM; S.vz *= -0.3; }
 
     const spd = Math.hypot(S.vx, S.vz);
-    g.position.set(S.x, 0, S.z); g.rotation.y = S.h; g.rotation.z = -S.steer * Math.min(1, spd / 30) * 0.04; g.rotation.x = (dn && vf > 1 ? 0.02 : up ? -0.015 : 0);
+    g.position.set(S.x, 0, S.z);
+    // weight transfer: nose dives under braking, squats under power, body leans out of the turn
+    const settle = 1 - Math.exp(-8 * dt);
+    S.pitch += ((car.braking ? 0.04 * S.pedal : up ? -0.02 : 0) - S.pitch) * settle;
+    S.roll += (S.steer * Math.min(1, spd / 30) * (0.04 + S.drift * 0.03) - S.roll) * settle;
+    g.rotation.set(S.pitch, S.h, S.roll, 'YXZ');
     if (!wheels.current) { wheels.current = []; g.traverse((o) => { if (o.name === 'wheel') wheels.current.push(o); }); }
-    S.rot += vf * dt / 0.36; wheels.current.forEach((w) => { w.children.forEach((c) => (c.rotation.x = S.rot)); });
-    if (head.current) head.current.intensity = 18 + env.night * 150;
+    S.rot += vf * dt / 0.36; wheels.current.forEach((w) => { if (w.position.z > 0) w.rotation.y = S.steer * 0.45; w.children.forEach((c) => (c.rotation.x = S.rot)); });
+
+    // lights: automatic after dark until L overrides them; the override ends once it matches again
+    if (live.head === isDark()) live.head = null;
+    Object.assign(live.lights, { head: live.head ?? isDark(), brake: car.braking || hb, reverse: car.reversing });
+    if (head.current) head.current.intensity = live.lights.head ? 150 + env.night * 1500 : 0;
+    if (tail.current) tail.current.intensity = live.lights.brake ? 2 + env.night * 7 : 0;
 
     // camera
     const cam = state.camera; const mode = live.cam;
     S.yaw *= Math.exp(-1.5 * dt * (keys.size ? 1 : 0.4));
     if (mode === 0) {
-      const a = S.h + S.yaw, back = 8.5 + spd * 0.03;
+      const slide = spd > 5 ? Math.atan2(car.vl, Math.abs(vf)) * 0.5 : 0; // look partly along the slide
+      const a = S.h + S.yaw - slide, back = 8.5 + spd * 0.03;
       const tx = S.x - Math.sin(a) * back, tz = S.z - Math.cos(a) * back;
       cam.position.lerp(new THREE.Vector3(tx, 3.6 + spd * 0.01, tz), 1 - Math.exp(-7 * dt));
       cam.lookAt(S.x + nfx * 5, 1.2, S.z + nfz * 5);
-      cam.fov += ((62 + (nit ? 14 : 0) + spd * 0.2) - cam.fov) * Math.min(1, 4 * dt);
+      cam.fov += ((62 + (car.boost ? 14 : 0) + spd * 0.2) - cam.fov) * Math.min(1, 4 * dt);
     } else if (mode === 1) {
       cam.position.set(S.x + nfx * 0.9, 1.55, S.z + nfz * 0.9); cam.lookAt(S.x + nfx * 20 + nrx * -S.yaw * 4, 1.4, S.z + nfz * 20); cam.fov = 75;
     } else {
@@ -128,11 +129,11 @@ function PlayerCar() {
     cam.updateProjectionMatrix();
 
     // multiplayer: publish our transform ~12 times a second
-    if (useNet.getState().status === 'on') { netAcc.current += dt; if (netAcc.current >= 0.08) { netAcc.current = 0; sendState(S.x, S.z, S.h); } }
+    if (useNet.getState().status === 'on') { netAcc.current += dt; if (netAcc.current >= 0.08) { netAcc.current = 0; sendState(S.x, S.z, S.h, live.lights); } }
 
     // HUD data
     const kmh = spd * 3.6; const gearTop = spec.top / 6; const gear = vf < -0.5 ? 'R' : Math.min(6, 1 + Math.floor(Math.abs(vf) / gearTop));
-    const frac = (Math.abs(vf) % gearTop) / gearTop;
+    const frac = gear === 'R' ? Math.min(1, -vf / (spec.top * 0.3)) : Math.min(1, Math.abs(vf) / gearTop - (gear - 1));
     Object.assign(live, { speed: kmh, gear, rpm: Math.min(1, 0.25 + frac * 0.7 + (up ? 0.05 : 0)), nitro: S.nitro, x: S.x, z: S.z, h: S.h });
 
     // multiplayer race: countdown, checkpoint gates, laps, finish
@@ -174,8 +175,10 @@ function PlayerCar() {
 
   return (
     <group ref={group} position={[SPAWN[0], 0, SPAWN[1]]}>
-      <CarModel id={selected} color={p.color} finish={p.finish} />
-      <spotLight ref={head} position={[0, 1.1, 2.2]} angle={0.55} penumbra={0.7} intensity={60} distance={70} color="#fff2d0" />
+      <CarModel id={selected} color={p.color} finish={p.finish} lights={live.lights} />
+      <primitive object={aim} position={[0, 0, 18]} />
+      <spotLight ref={head} target={aim} position={[0, 1.1, 2.2]} angle={0.5} penumbra={0.8} intensity={0} distance={90} color="#fff2d0" />
+      <pointLight ref={tail} position={[0, 0.8, -3.2]} intensity={0} distance={9} color="#ff1a30" />
     </group>
   );
 }

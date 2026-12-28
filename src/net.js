@@ -25,8 +25,8 @@ export const useNet = create((set, get) => ({
       if (m.t === 'welcome') set({ id: m.id, players: (m.players || []).filter(Boolean), chat: m.chat || [], races: m.races || [] });
       else if (m.t === 'join') set({ players: [...s.players.filter((p) => p.id !== m.p.id), m.p] });
       else if (m.t === 'leave') set({ players: s.players.filter((p) => p.id !== m.id), racePlayers: without(s.racePlayers, m.id) });
-      else if (m.t === 'p') set({ players: s.players.map((p) => (p.id === m.id ? { ...p, x: m.x, z: m.z, h: m.h } : p)) });
-      else if (m.t === 'rp') set({ racePlayers: { ...s.racePlayers, [m.id]: { ...(s.racePlayers[m.id] || {}), id: m.id, name: m.name, car: m.car, color: m.color, x: m.x, z: m.z, h: m.h, lap: m.lap, cp: m.cp, finished: m.finished } } });
+      else if (m.t === 'p') set({ players: s.players.map((p) => (p.id === m.id ? { ...p, x: m.x, z: m.z, h: m.h, l: m.l } : p)) });
+      else if (m.t === 'rp') set({ racePlayers: { ...s.racePlayers, [m.id]: { ...(s.racePlayers[m.id] || {}), id: m.id, name: m.name, car: m.car, color: m.color, x: m.x, z: m.z, h: m.h, l: m.l, lap: m.lap, cp: m.cp, finished: m.finished } } });
       else if (m.t === 'chat') set({ chat: [...s.chat, m].slice(-60) });
       else if (m.t === 'races') set({ races: m.list || [] });
       else if (m.t === 'race') set({ race: m.race });
@@ -59,4 +59,8 @@ export const useNet = create((set, get) => ({
 
 const without = (obj, id) => { const o = { ...obj }; delete o[id]; return o; };
 
-export const sendState = (x, z, h) => useNet.getState().send({ t: 's', x, z, h });
+// Lights travel as one small number: 1 = headlights, 2 = brakes, 4 = reverse.
+const packLights = (l) => (l.head ? 1 : 0) | (l.brake ? 2 : 0) | (l.reverse ? 4 : 0);
+export const unpackLights = (n) => ({ head: !!(n & 1), brake: !!(n & 2), reverse: !!(n & 4) });
+
+export const sendState = (x, z, h, lights) => useNet.getState().send({ t: 's', x, z, h, l: packLights(lights) });

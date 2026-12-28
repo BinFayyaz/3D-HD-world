@@ -2,7 +2,7 @@ import React, { useEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import CarModel from './CarModel.jsx';
-import { useNet } from './net.js';
+import { useNet, unpackLights } from './net.js';
 
 function nameTexture(name) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
@@ -15,6 +15,7 @@ function nameTexture(name) {
 }
 
 function RemoteCar({ p }) {
+  const lights = useRef({}); Object.assign(lights.current, unpackLights(p.l));
   const g = useRef(); const target = useRef({ x: p.x, z: p.z, h: p.h });
   useEffect(() => { target.current = { x: p.x, z: p.z, h: p.h }; }, [p.x, p.z, p.h]);
   const tex = React.useMemo(() => { const t = new THREE.CanvasTexture(nameTexture(p.name || 'DRIVER')); t.colorSpace = 'srgb'; return t; }, [p.name]);
@@ -27,7 +28,7 @@ function RemoteCar({ p }) {
   });
   return (
     <group ref={g} position={[p.x, 0, p.z]} rotation={[0, p.h, 0]}>
-      <CarModel id={p.car || 'kaze'} color={p.color || '#e11d48'} finish="gloss" />
+      <CarModel id={p.car || 'kaze'} color={p.color || '#e11d48'} finish="gloss" lights={lights.current} />
       <sprite position={[0, 3.2, 0]} scale={[2.2, 0.55, 1]}><spriteMaterial map={tex} transparent depthWrite={false} toneMapped={false} /></sprite>
     </group>
   );

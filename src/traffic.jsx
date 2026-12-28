@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import CarModel from './CarModel.jsx';
 import { BLOCK, ROAD } from './world.js';
 import { live } from './store.js';
-import { env } from './env.js';
+import { env, isDark } from './env.js';
 
 const DIRS = [[0, 1], [1, 0], [0, -1], [-1, 0]]; // +z, +x, -z, -x
 const RIGHT = [[-1, 0], [0, 1], [1, 0], [0, -1]]; // right-hand side vector per direction
@@ -55,7 +55,7 @@ function syncPed(p) {
 
 function makeBots() {
   return SPAWN.map(([d, line, u], i) => {
-    const b = { d, line, u, v: 6, h: d * Math.PI * 0.5, x: 0, z: 0, turn: -1, arc: null, node: nextNode(u), cruise: 12 + (i % 4) * 1.8, id: PAINT[i][0], color: PAINT[i][1], finish: PAINT[i][2] };
+    const b = { d, line, u, v: 6, h: d * Math.PI * 0.5, x: 0, z: 0, turn: -1, arc: null, node: nextNode(u), lights: { head: false, brake: false, reverse: false }, cruise: 12 + (i % 4) * 1.8, id: PAINT[i][0], color: PAINT[i][1], finish: PAINT[i][2] };
     syncBot(b); return b;
   });
 }
@@ -106,6 +106,7 @@ function stepBot(b, dt, bots, peds) {
   for (const o of bots) if (o !== b && inCone(b.x, b.z, fx, fz, 11, 3.4, o.x, o.z)) { want = 0; break; }
   b.v += Math.max(-BRAKE * dt, Math.min(ACCEL * dt, want - b.v));
   if (b.v < 0) b.v = 0;
+  b.lights.head = isDark(); b.lights.brake = want === 0 || b.v > want + 0.3;
 
   if (b.arc) {
     const A = b.arc, end = A.a0 + A.sweep;
@@ -219,7 +220,7 @@ export default function Traffic() {
       {bots.map((b, i) => (
         <group key={'b' + i} position={[b.x, 0, b.z]} rotation={[0, b.h, 0]}
           ref={(el) => { if (el) { botRefs.current[i] = el; el.traverse((o) => { o.castShadow = false; }); } }}>
-          <CarModel id={b.id} color={b.color} finish={b.finish} />
+          <CarModel id={b.id} color={b.color} finish={b.finish} lights={b.lights} />
           <mesh position={[0, 0.34, 3.6]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[3.6, 8]} />
             <meshBasicMaterial ref={(m) => { if (m) beams.current[i] = m; }} color="#fff0c0" transparent opacity={0} depthWrite={false} toneMapped={false} blending={THREE.AdditiveBlending} />
